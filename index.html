@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Monitor de Ejercicio</title>
+
+<style>
+body {
+    font-family: system-ui, sans-serif;
+    background: #0e0e11;
+    color: #fff;
+    margin: 0;
+    padding: 20px;
+}
+
+.container {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 20px;
+    max-width: 900px;
+    margin: auto;
+}
+
+@media (min-width: 700px) {
+    .container {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+.card {
+    background: #16161d;
+    padding: 20px;
+    border-radius: 14px;
+    box-shadow: 0 0 30px rgba(0,0,0,0.5);
+}
+
+h1, h2 {
+    text-align: center;
+    margin-top: 0;
+}
+
+input, button {
+    width: 100%;
+    margin-top: 10px;
+    padding: 10px;
+    border-radius: 8px;
+    border: none;
+    font-size: 1em;
+}
+
+input { background: #222; color: #fff; }
+
+button { background: #3b82f6; color: white; cursor: pointer; }
+button.secondary { background: #444; }
+button.off { background: #7f1e1e; }
+
+.calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.day {
+    background: #222;
+    border-radius: 6px;
+    padding: 8px;
+    text-align: center;
+    font-size: 0.85em;
+}
+
+.day.ok { background: #1e7f43; }
+.day.no { background: #7f1e1e; }
+.day.empty { background: transparent; }
+
+.legend {
+    font-size: 0.8em;
+    text-align: center;
+    margin-top: 10px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<div class="card">
+    <h1>🏋️ Ejercicio Diario</h1>
+
+    <label>Hora para preguntar:</label>
+    <input type="time" id="hora">
+    <button onclick="guardarHora()">Guardar hora</button>
+
+    <button id="vozBtn" onclick="toggleVoz()">🔊 Activar voz</button>
+
+    <button class="secondary" onclick="registrar(true)">✔️ Sí entrené</button>
+    <button class="secondary" onclick="registrar(false)">❌ No entrené</button>
+</div>
+
+<div class="card">
+    <h2 id="mes"></h2>
+    <div class="calendar-grid" id="calendar"></div>
+    <div class="legend">✔️ Entrenado &nbsp; ❌ No entrenado</div>
+</div>
+
+</div>
+
+<script>
+// ================= ESTADO =================
+let horaObjetivo = localStorage.getItem("hora");
+let habladoHoy = localStorage.getItem("habladoHoy") || "";
+let vozActiva = localStorage.getItem("vozActiva") === "true";
+let audioDesbloqueado = false;
+
+// ================= INIT =================
+document.getElementById("hora").value = horaObjetivo || "";
+actualizarBotonVoz();
+
+// 🔓 desbloqueo obligatorio por políticas del navegador
+document.addEventListener("click", () => {
+    if (audioDesbloqueado) return;
+    const u = new SpeechSynthesisUtterance(" ");
+    u.lang = "es-ES";
+    speechSynthesis.speak(u);
+    audioDesbloqueado = true;
+}, { once: true });
+
+// ================= HORA =================
+function guardarHora() {
+    horaObjetivo = document.getElementById("hora").value;
+    localStorage.setItem("hora", horaObjetivo);
+    alert("Hora guardada");
+}
+
+// ================= VOZ =================
+function toggleVoz() {
+    vozActiva = !vozActiva;
+    localStorage.setItem("vozActiva", vozActiva);
+    actualizarBotonVoz();
+}
+
+function actualizarBotonVoz() {
+    const btn = document.getElementById("vozBtn");
+    if (vozActiva) {
+        btn.textContent = "🔇 Desactivar voz";
+        btn.classList.remove("off");
+    } else {
+        btn.textContent = "🔊 Activar voz";
+        btn.classList.add("off");
+    }
+}
+
+function hablar() {
+    if (!vozActiva || !audioDesbloqueado) return;
+
+    const msg = new SpeechSynthesisUtterance("¿Ya entrenaste hoy?");
+    msg.lang = "es-ES";
+    msg.pitch = 1.2;
+    msg.rate = 1;
+
+    speechSynthesis.cancel();
+    speechSynthesis.speak(msg);
+}
+
+// ================= NOTIFICACIÓN =================
+function notificar() {
+    if (Notification.permission === "granted") {
+        new Notification("Ejercicio diario", {
+            body: "¿Ya entrenaste hoy?",
+            silent: false
+        });
+    }
+}
+
+// ================= REVISAR HORA =================
+function revisarHora() {
+    if (!horaObjetivo) return;
+
+    const ahora = new Date();
+    const hh = ahora.getHours().toString().padStart(2, "0");
+    const mm = ahora.getMinutes().toString().padStart(2, "0");
+    const actual = `${hh}:${mm}`;
+    const hoy = ahora.toDateString();
+
+    if (actual === horaObjetivo && habladoHoy !== hoy) {
+
+        if (document.visibilityState === "visible") {
+            hablar();
+        } else {
+            notificar();
+        }
+
+        localStorage.setItem("habladoHoy", hoy);
+        habladoHoy = hoy;
+    }
+}
+
+setInterval(revisarHora, 30000); // cada 30s para fiabilidad
+
+// ================= REGISTRO =================
+function registrar(entreno) {
+    const hoy = new Date().toDateString();
+    let data = JSON.parse(localStorage.getItem("stats") || "{}");
+    data[hoy] = entreno;
+    localStorage.setItem("stats", JSON.stringify(data));
+    renderCalendar();
+}
+
+// ================= CALENDARIO =================
+function renderCalendar() {
+    const grid = document.getElementById("calendar");
+    grid.innerHTML = "";
+
+    const ahora = new Date();
+    const year = ahora.getFullYear();
+    const month = ahora.getMonth();
+
+    document.getElementById("mes").textContent =
+        ahora.toLocaleDateString("es-ES", { month: "long", year: "numeric" });
+
+    const firstDay = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    let data = JSON.parse(localStorage.getItem("stats") || "{}");
+
+    for (let i = 0; i < firstDay; i++) {
+        grid.innerHTML += `<div class="day empty"></div>`;
+    }
+
+    for (let d = 1; d <= daysInMonth; d++) {
+        const fecha = new Date(year, month, d).toDateString();
+        let clase = "day";
+        let texto = d;
+
+        if (data[fecha] === true) {
+            clase += " ok";
+            texto = `✔️ ${d}`;
+        } else if (data[fecha] === false) {
+            clase += " no";
+            texto = `❌ ${d}`;
+        }
+
+        grid.innerHTML += `<div class="${clase}">${texto}</div>`;
+    }
+}
+
+renderCalendar();
+
+// ================= PERMISO NOTIFICACIÓN =================
+if ("Notification" in window) {
+    Notification.requestPermission();
+}
+</script>
+
+</body>
+</html>
